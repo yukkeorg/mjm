@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12382f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>MjM 麻雀点数管理</title>
+<style>
+:root {
+  --felt: #12382f; --felt2: #1b4a3e; --ivory: #f6f1e3; --ink: #1d2420;
+  --muted: #5f6a62; --red: #b3261e; --line: #cfc7b2; --up: #14663f;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  background: var(--felt); color: var(--ink);
+  font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  -webkit-user-select: none; user-select: none; touch-action: manipulation;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid #e0a526; outline-offset: 2px; }
+
+#table {
+  position: fixed; inset: 0; display: grid; gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+           max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  grid-template: "t t t" 1fr "l c r" 1.9fr "b b b" 1fr / 25% minmax(0, 1fr) 25%;
+}
+@media (orientation: landscape) {
+  #table { grid-template: "l t r" 1fr "l c r" 1.7fr "l b r" 1fr / 19% minmax(0, 1fr) 19%; }
+}
+.seat {
+  container-type: size; position: relative; overflow: hidden; min-width: 0; min-height: 0;
+  background: var(--ivory); border-radius: 10px; touch-action: none; cursor: grab;
+}
+.seat.dealer { box-shadow: inset 0 0 0 4px var(--red); }
+.seat.target { background: #ffe3a3; }
+.seat.source { background: #e4dcc6; }
+.s0 { grid-area: b; } .s1 { grid-area: r; } .s2 { grid-area: t; } .s3 { grid-area: l; }
+.inner {
+  position: absolute; top: 50%; left: 50%; width: 100cqw; height: 100cqh; padding: 0 12px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  transform: translate(-50%, -50%);
+}
+.s2 .inner { transform: translate(-50%, -50%) rotate(180deg); }
+.s1 .inner, .s3 .inner { width: 100cqh; height: 100cqw; }
+.s1 .inner { transform: translate(-50%, -50%) rotate(-90deg); }
+.s3 .inner { transform: translate(-50%, -50%) rotate(90deg); }
+.wind { text-align: center; font-weight: 700; font-size: min(30cqmin, 9cqmax); line-height: 1.1; pointer-events: none; }
+.wind small { display: block; font-size: 13px; color: var(--red); }
+.mid { text-align: center; min-width: 0; pointer-events: none; }
+.name { font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score { font-weight: 700; font-size: min(40cqmin, 11.5cqmax); line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.neg { color: var(--red); } .pos { color: var(--up); }
+.stick {
+  height: 8px; width: min(130px, 80%); margin: 4px auto 0; border-radius: 4px; visibility: hidden;
+  background: radial-gradient(circle, var(--red) 0 3px, #fff 3.5px); border: 1px solid var(--line);
+}
+.riichi .stick { visibility: visible; }
+.rbtn {
+  min-width: 60px; min-height: 48px; padding: 0 8px; border-radius: 8px; font-size: 14px; font-weight: 600;
+  background: #fff; border: 1px solid var(--line);
+}
+.riichi .rbtn { background: var(--red); border-color: var(--red); color: #fff; }
+.rbtn:disabled { opacity: .35; cursor: default; }
+
+#center {
+  grid-area: c; color: var(--ivory); display: flex; flex-direction: column; justify-content: center;
+  gap: 10px; min-width: 0; text-align: center;
+}
+#round { font-size: 28px; font-weight: 700; line-height: 1.2; }
+#info { font-size: 15px; }
+#menu { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#menu button {
+  min-height: 44px; padding: 0 2px; border-radius: 8px; font-size: 14px;
+  background: var(--felt2); color: var(--ivory); border: 1px solid #3a6b5d;
+}
+#menu button:disabled { opacity: .4; }
+@media (orientation: landscape) { #menu { grid-template-columns: repeat(3, 1fr); } }
+@media (orientation: landscape) and (max-height: 450px) {
+  #center { gap: 4px; } #round { font-size: 20px; } #info { font-size: 13px; }
+  #menu { gap: 4px; } #menu button { min-height: 40px; }
+}
+#arrow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#arrow line { stroke: #e0a526; stroke-width: 7; stroke-linecap: round; }
+
+dialog {
+  border: 0; padding: 0; border-radius: 14px; background: #fff; color: var(--ink);
+  width: min(600px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); overflow: auto;
+}
+dialog.flip { transform: rotate(180deg); }
+dialog::backdrop { background: rgba(5, 20, 16, .65); }
+.sheet { padding: 16px; display: grid; gap: 14px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+h2 { font-size: 19px; margin: 0; } h3 { font-size: 14px; margin: 0; color: var(--muted); }
+p { margin: 0; line-height: 1.6; }
+.btn { white-space: nowrap; min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+.btn.on { background: var(--felt); border-color: var(--felt); color: #fff; }
+.btn.main { background: var(--red); border-color: var(--red); color: #fff; font-weight: 700; }
+.btn:disabled { opacity: .4; cursor: default; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.foot { display: flex; gap: 8px; justify-content: flex-end; position: sticky; bottom: 0; background: #fff; padding: 8px 0; }
+.points { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 6px; }
+.points.common { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+.points .btn { padding: 4px; font-variant-numeric: tabular-nums; }
+.points .big { font-size: 17px; font-weight: 700; min-height: 52px; }
+.limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.limits .btn small { display: block; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 4px; border-bottom: 1px solid #e5e0d2; text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+.scroll { overflow-x: auto; }
+.field { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; }
+.field input:not([type=radio]), .field select, .grow {
+  width: 100%; min-width: 0; min-height: 44px; font-size: 16px; padding: 0 10px;
+  border: 1px solid #9b9582; border-radius: 8px; background: #fff;
+}
+.pair { display: flex; gap: 8px; align-items: center; }
+.dock { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding-top: 8px; margin-bottom: -16px; }
+.dock th, .dock td { padding: 3px 4px; border: 0; }
+.dock th { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.dock table { table-layout: fixed; } .dock td:first-child { text-align: right; }
+.err { color: var(--red); min-height: 1.6em; }
+</style>
+</head>
+<body>
+<main id="table"></main>
+<svg id="arrow" aria-hidden="true"></svg>
+<dialog id="dlg"></dialog>
+
+<script id="core">
+// ---- ルール計算（画面に依存しない） ----
+// 席は 0:下 1:右 2:上 3:左。数字の順がツモ順（反時計回り）。
+const SEATS = [0, 1, 2, 3];
+const WINDS = ['東', '南', '西', '北'];
+const up100 = n => Math.ceil(n / 100) * 100;
+const clone = o => JSON.parse(JSON.stringify(o));
+
+function newGame({ len, start, names, first }) {
+  return {
+    len, start, names: [...names], first, dealer: first, round: 0, honba: 0, kyotaku: 0,
+    scores: SEATS.map(() => start), handStart: SEATS.map(() => start),
+    riichi: SEATS.map(() => false), log: [], askEnd: false, over: false,
+  };
+}
+const roundName = g => WINDS[Math.floor(g.round / 4)] + (g.round % 4 + 1) + '局';
+const handName = g => roundName(g) + (g.honba ? ` ${g.honba}本場` : '');
+const windOf = (g, s) => WINDS[(s - g.dealer + 4) % 4];
+
+// 順位順の席。同点は起家から順番が早い家が上位。
+const ranking = g => [...SEATS].sort((a, b) =>
+  g.scores[b] - g.scores[a] || (a - g.first + 4) % 4 - (b - g.first + 4) % 4);
+
+function tsumoDelta(g, winner, pts) {
+  const d = [0, 0, 0, 0];
+  for (const s of SEATS) {
+    if (s === winner) continue;
+    const div = winner === g.dealer ? 3 : s === g.dealer ? 2 : 4;
+    const pay = up100(pts / div) + g.honba * 100;
+    d[s] -= pay; d[winner] += pay;
+  }
+  d[winner] += g.kyotaku * 1000;
+  return d;
+}
+function ronDelta(g, loser, wins) {
+  const d = [0, 0, 0, 0];
+  const order = [...wins].sort((a, b) => (a.seat - loser + 4) % 4 - (b.seat - loser + 4) % 4);
+  order.forEach((w, i) => {
+    const pay = w.pts + (i === 0 ? g.honba * 300 : 0);
+    d[loser] -= pay; d[w.seat] += pay;
+    if (i === 0) d[w.seat] += g.kyotaku * 1000;
+  });
+  return d;
+}
+function drawDelta(tenpai) {
+  const n = tenpai.filter(Boolean).length;
+  if (n === 0 || n === 4) return [0, 0, 0, 0];
+  return tenpai.map(t => t ? 3000 / n : -3000 / (4 - n));
+}
+
+function toggleRiichi(g, s) {
+  if (g.riichi[s]) {
+    g.riichi[s] = false; g.scores[s] += 1000; g.kyotaku = Math.max(0, g.kyotaku - 1);
+  } else if (g.scores[s] >= 1000) {
+    g.riichi[s] = true; g.scores[s] -= 1000; g.kyotaku++;
+  }
+}
+// 局を確定し、次の局へ進める。kind: 'win' | 'draw' | 'abort'
+function finishHand(g, { kind, delta, text, renchan }) {
+  const label = handName(g);
+  g.scores = g.scores.map((v, i) => v + delta[i]);
+  g.log.push({ label, text, d: g.scores.map((v, i) => v - g.handStart[i]) });
+  g.handStart = [...g.scores];
+  g.riichi = SEATS.map(() => false);
+  if (kind === 'win') g.kyotaku = 0;
+  const last = g.round >= g.len - 1;
+  if (!renchan && last) return endGame(g);
+  g.honba = kind === 'win' && !renchan ? 0 : g.honba + 1;
+  if (!renchan) { g.round++; g.dealer = (g.dealer + 1) % 4; }
+  else if (last && ranking(g)[0] === g.dealer) g.askEnd = true;
+}
+function endGame(g) {
+  g.askEnd = false; g.over = true;
+  if (g.kyotaku) {
+    const top = ranking(g)[0], d = [0, 0, 0, 0];
+    d[top] = g.kyotaku * 1000;
+    g.scores[top] += d[top]; g.handStart = [...g.scores]; g.kyotaku = 0;
+    g.log.push({ label: '終局', text: '残った供託をトップへ', d });
+  }
+}
+function manualFix(g, v) {
+  const d = v.scores.map((x, i) => x - g.scores[i]);
+  g.log.push({ label: handName(g), text: '手動修正', d });
+  g.handStart = g.handStart.map((x, i) => x + d[i]);
+  // 局・親・本場が変わったら次の局とみなし、リーチ中の表示を外す
+  if (v.round !== g.round || v.dealer !== g.dealer || v.honba !== g.honba) {
+    g.riichi = SEATS.map(() => false); g.handStart = [...v.scores];
+  }
+  Object.assign(g, { scores: [...v.scores], kyotaku: v.kyotaku, honba: v.honba, round: v.round, dealer: v.dealer });
+}
+
+// 満貫未満で生じる点数（ロン基準）を符と翻から求める
+function pointList(dealer) {
+  const set = new Set();
+  for (let han = 1; han <= 4; han++)
+    for (const fu of [20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110]) {
+      if (han === 1 && fu < 30) continue;
+      const base = fu * 2 ** (2 + han);
+      if (base < 2000) set.add(up100(base * (dealer ? 6 : 4)));
+    }
+  return [...set].sort((a, b) => a - b);
+}
+const COMMON = { true: [1500, 2000, 2900, 3900, 5800, 7700, 11600], false: [1000, 1300, 2000, 2600, 3900, 5200, 7700] };
+const limitList = dealer => [['満貫', 8000], ['跳満', 12000], ['倍満', 16000], ['三倍満', 24000],
+  ['役満', 32000], ['ダブル役満', 64000], ['トリプル役満', 96000]].map(([n, p]) => [n, dealer ? p * 1.5 : p]);
+</script>
+
+<script>
+// ---- 状態と保存 ----
+const KEY = 'mjm-game-v1';
+const POS = ['下', '右', '上', '左'];
+const $ = q => document.querySelector(q);
+const dlg = $('#dlg');
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const fmt = n => n.toLocaleString('ja-JP');
+const sign = n => `<span class="${n > 0 ? 'pos' : n < 0 ? 'neg' : ''}">${n > 0 ? '+' : ''}${fmt(n)}</span>`;
+let g = null, undo = [], saveFailed = false;
+
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d && d.g && Array.isArray(d.undo)) { g = d.g; undo = d.undo; }
+  } catch { /* 読めない保存データは使わない */ }
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ g, undo })); saveFailed = false; }
+  catch { saveFailed = true; }
+}
+function act(fn) {
+  undo.push(clone(g)); fn(g); save(); closeDlg(); render();
+}
+function undoOne() {
+  if (!undo.length) return;
+  g = undo.pop(); save(); closeDlg(); render();
+}
+const who = s => esc(g.names[s] || `${windOf(g, s)}家`);
+
+// ---- メイン画面 ----
+function render() {
+  if (!g) { $('#table').innerHTML = ''; return openSetup(); }
+  $('#table').innerHTML = SEATS.map(s => `
+    <section class="seat s${s} ${s === g.dealer ? 'dealer' : ''} ${g.riichi[s] ? 'riichi' : ''}" data-seat="${s}"
+      tabindex="0" role="button" aria-label="${who(s)} ${g.scores[s]}点。タップでツモ、ドラッグでロン">
+      <div class="inner">
+        <div class="wind">${windOf(g, s)}${s === g.dealer ? '<small>親</small>' : ''}</div>
+        <div class="mid">
+          <div class="name">${g.names[s] ? esc(g.names[s]) : '&nbsp;'}</div>
+          <div class="score ${g.scores[s] < 0 ? 'neg' : ''}">${fmt(g.scores[s])}</div>
+          <div class="stick"></div>
+        </div>
+        <button class="rbtn" data-riichi="${s}" aria-pressed="${g.riichi[s]}"
+          ${g.over || (!g.riichi[s] && g.scores[s] < 1000) ? 'disabled' : ''}>リーチ</button>
+      </div>
+    </section>`).join('') + `
+    <section id="center">
+      <div><div id="round">${g.over ? '終局' : handName(g)}</div>
+      <div id="info">供託 ${g.kyotaku}本${saveFailed ? '<br>自動保存できません' : ''}</div></div>
+      <div id="menu">
+        ${g.over ? '<button data-do="result">結果</button>' : '<button data-do="draw">流局</button>'}
+        <button data-do="abort" ${g.over ? 'disabled' : ''}>途中流局</button>
+        <button data-do="undo" ${undo.length ? '' : 'disabled'}>元に戻す</button>
+        <button data-do="log">履歴</button>
+        <button data-do="fix" ${g.over ? 'disabled' : ''}>手動修正</button>
+        <button data-do="new">新規対局</button>
+      </div>
+    </section>`;
+  if (g.askEnd) openAskEnd();
+  else if (g.over) openResult();
+  keepAwake();
+}
+const actions = { result: openResult, draw: openDraw, abort: openAbort, undo: undoOne, log: openLog, fix: openFix, new: openSetup };
+$('#table').addEventListener('click', e => {
+  const r = e.target.closest('[data-riichi]'), m = e.target.closest('[data-do]');
+  if (r) act(x => toggleRiichi(x, +r.dataset.riichi));
+  else if (m) actions[m.dataset.do]();
+});
+$('#table').addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.seat') && !g.over) {
+    e.preventDefault(); openWin(null, +e.target.dataset.seat);
+  }
+});
+
+// タップ＝ツモ、放銃者から和了者へドラッグ＝ロン
+let drag = null;
+const seatAt = e => document.elementFromPoint(e.clientX, e.clientY)?.closest('.seat') ?? null;
+function clearDrag() {
+  drag = null; $('#arrow').innerHTML = '';
+  document.querySelectorAll('.target, .source').forEach(x => x.classList.remove('target', 'source'));
+}
+$('#table').addEventListener('pointerdown', e => {
+  const el = e.target.closest('.seat');
+  if (!el || drag || g.over || e.button || e.target.closest('button')) return;
+  drag = { id: e.pointerId, seat: +el.dataset.seat, x: e.clientX, y: e.clientY, moved: false };
+  $('#table').setPointerCapture(e.pointerId);
+});
+$('#table').addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 12) drag.moved = true;
+  if (!drag.moved) return;
+  $('#arrow').innerHTML = `<line x1="${drag.x}" y1="${drag.y}" x2="${e.clientX}" y2="${e.clientY}"/>`;
+  const over = seatAt(e);
+  document.querySelectorAll('.seat').forEach(x => {
+    x.classList.toggle('source', +x.dataset.seat === drag.seat);
+    x.classList.toggle('target', x === over && +x.dataset.seat !== drag.seat);
+  });
+});
+$('#table').addEventListener('pointerup', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { seat, moved } = drag, el = seatAt(e);
+  clearDrag();
+  if (!el) return;
+  const to = +el.dataset.seat;
+  if (to !== seat) openWin(seat, to);
+  else if (!moved) openWin(null, seat);
+});
+$('#table').addEventListener('pointercancel', clearDrag);
+
+// ---- ダイアログ ----
+let handlers = {};
+function show(html, on = {}, keep = false) {
+  const top = keep ? dlg.scrollTop : 0;
+  handlers = on; dlg.innerHTML = `<div class="sheet">${html}</div>`;
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = top;
+}
+function closeDlg() { dlg.classList.remove('flip'); if (dlg.open) dlg.close(); }
+dlg.addEventListener('click', e => {
+  const b = e.target.closest('[data-on]');
+  if (!b) return;
+  const [name, arg] = b.dataset.on.split(':');
+  if (name === 'close') closeDlg();
+  else if (name === 'flip') dlg.classList.toggle('flip');
+  else handlers[name]?.(arg, b);
+});
+dlg.addEventListener('cancel', e => { if (!g || g.askEnd) e.preventDefault(); });
+dlg.addEventListener('close', () => {
+  dlg.classList.remove('flip');
+  if (!g) openSetup(); else if (g.askEnd) openAskEnd();
+});
+const head = t => `<div class="head"><h2>${t}</h2><button class="btn" data-on="flip">180度回転</button></div>`;
+const foot = (label, ok = true) => `<div class="foot"><button class="btn" data-on="close">やめる</button>
+  <button class="btn main" data-on="ok" ${ok ? '' : 'disabled'}>${label}</button></div>`;
+const preview = d => `<table><tr>${SEATS.map(s => `<th>${who(s)}</th>`).join('')}</tr>
+  <tr>${d.map(v => `<td>${sign(v)}</td>`).join('')}</tr>
+  <tr>${d.map((v, s) => `<td>${fmt(g.scores[s] + v)}</td>`).join('')}</tr></table>`;
+
+function openWin(loser, winner) {
+  const wins = [{ seat: winner, pts: 0 }];
+  let cur = 0;
+  const draw = keep => {
+    const w = wins[cur], isDealer = w.seat === g.dealer, ready = wins.every(x => x.pts);
+    const rest = loser === null ? [] : SEATS.filter(s => s !== loser && !wins.some(x => x.seat === s));
+    const btn = (p, cls, label) => `<button class="btn ${cls} ${w.pts === p ? 'on' : ''}" aria-pressed="${w.pts === p}" data-on="pts:${p}">${label}</button>`;
+    const delta = !ready ? [0, 0, 0, 0] : loser === null ? tsumoDelta(g, winner, w.pts) : ronDelta(g, loser, wins);
+    show(`${head(loser === null ? `${who(winner)}のツモ` : `${who(loser)}からロン`)}
+      ${loser === null ? '<p>ロンで和了したときの点数を選んでください。</p>' : `<div class="row">
+        ${wins.map((x, i) => `<button class="btn ${i === cur ? 'on' : ''}" data-on="tab:${i}">${who(x.seat)} ${x.pts ? fmt(x.pts) : '未入力'}</button>`).join('')}
+        ${wins.length > 1 ? '<button class="btn" data-on="del">選択中の和了者を外す</button>' : ''}
+        </div>${rest.length ? `<div class="row"><h3>和了者を追加</h3>${rest.map(s => `<button class="btn" data-on="add:${s}">${who(s)}</button>`).join('')}</div>` : ''}`}
+      <h3>${isDealer ? '親' : '子'}の点数</h3>
+      <div class="points common">${COMMON[isDealer].map(p => btn(p, 'big', fmt(p))).join('')}</div>
+      <div class="points">${pointList(isDealer).filter(p => !COMMON[isDealer].includes(p)).map(p => btn(p, '', fmt(p))).join('')}</div>
+      <div class="limits">${limitList(isDealer).map(([n, p]) => btn(p, '', `${n}<small>${fmt(p)}</small>`)).join('')}</div>
+      <div class="dock"><h3>点数の増減（${g.honba}本場、供託${g.kyotaku}本を含む）</h3>${preview(delta)}
+      ${foot('確定', ready)}</div>`, {
+      pts: p => { w.pts = +p; draw(true); },
+      tab: i => { cur = +i; draw(true); },
+      add: s => { wins.push({ seat: +s, pts: 0 }); cur = wins.length - 1; draw(true); },
+      del: () => { wins.splice(cur, 1); cur = 0; draw(true); },
+      ok: () => {
+        const text = loser === null ? `${who(winner)} ツモ ${fmt(w.pts)}`
+          : `${who(loser)} から ${wins.map(x => `${who(x.seat)} ロン ${fmt(x.pts)}`).join('、')}`;
+        act(x => finishHand(x, { kind: 'win', delta, text, renchan: wins.some(y => y.seat === x.dealer) }));
+      },
+    }, keep);
+  };
+  draw(false);
+}
+function openDraw() {
+  const t = [...g.riichi];
+  const draw = keep => show(`${head('流局')}<p>テンパイしている家を選んでください。</p>
+    <div class="row">${SEATS.map(s => `<button class="btn ${t[s] ? 'on' : ''}" aria-pressed="${t[s]}" data-on="t:${s}" ${g.riichi[s] ? 'disabled' : ''}>${who(s)}${g.riichi[s] ? '（リーチ）' : ''}</button>`).join('')}</div>
+    ${preview(drawDelta(t))}<p>${t[g.dealer] ? '親は連荘します。' : '親が移動します。'}</p>${foot('確定')}`, {
+    t: s => { t[s] = !t[s]; draw(true); },
+    ok: () => act(x => finishHand(x, {
+      kind: 'draw', delta: drawDelta(t), renchan: t[x.dealer],
+      text: `流局 テンパイ：${SEATS.filter(s => t[s]).map(who).join('、') || 'なし'}`,
+    })),
+  }, keep);
+  draw(false);
+}
+function openAbort() {
+  show(`${head('途中流局')}<p>点数を移動せずに親が連荘し、本場を1つ増やします。供託は次の局に引き継ぎます。</p>${foot('途中流局にする')}`,
+    { ok: () => act(x => finishHand(x, { kind: 'abort', delta: [0, 0, 0, 0], text: '途中流局', renchan: true })) });
+}
+function openAskEnd() {
+  show(`${head('対局を終えますか？')}<p>最終局で、親の${who(g.dealer)}がトップです。</p>
+    <div class="foot"><button class="btn" data-on="undo">元に戻す</button><button class="btn" data-on="go">続ける</button>
+    <button class="btn main" data-on="end">終局する</button></div>`,
+  { undo: undoOne, go: () => act(x => { x.askEnd = false; }), end: () => act(endGame) });
+}
+function openResult() {
+  show(`${head('対局結果')}<table><tr><th>順位</th><th>名前</th><th>点数</th></tr>
+    ${ranking(g).map((s, i) => `<tr><td>${i + 1}位</td><td>${who(s)}</td><td><b>${fmt(g.scores[s])}</b></td></tr>`).join('')}</table>
+    <div class="foot"><button class="btn" data-on="close">閉じる</button><button class="btn" data-on="undo">元に戻す</button>
+    <button class="btn" data-on="log">履歴</button><button class="btn main" data-on="new">新規対局</button></div>`,
+  { undo: undoOne, log: openLog, new: openSetup });
+}
+function openLog() {
+  show(`${head('履歴')}<div class="scroll"><table><tr><th>局</th>${SEATS.map(s => `<th>${g.names[s] ? esc(g.names[s]) : POS[s] + 'の席'}</th>`).join('')}</tr>
+    ${g.log.map(l => `<tr><td><b>${l.label}</b><br>${l.text}</td>${l.d.map(v => `<td>${sign(v)}</td>`).join('')}</tr>`).join('')
+      || '<tr><td colspan="5">終わった局はまだありません。</td></tr>'}
+    <tr><th>現在</th>${g.scores.map(v => `<th>${fmt(v)}</th>`).join('')}</tr></table></div>
+    <div class="foot"><button class="btn" data-on="close">閉じる</button></div>`);
+}
+function openFix() {
+  const num = id => { const v = $(id).value.trim(); return /^-?\d+$/.test(v) ? +v : NaN; };
+  const opt = (v, t, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${t}</option>`;
+  show(`${head('手動修正')}
+    ${SEATS.map(s => `<div class="field"><label for="f${s}">${who(s)}</label><div class="pair">
+      <input id="f${s}" inputmode="numeric" value="${g.scores[s]}"><button class="btn" data-on="neg:${s}" aria-label="プラスとマイナスを切り替え">±</button></div></div>`).join('')}
+    <div class="field"><label for="fk">供託（本）</label><input id="fk" inputmode="numeric" value="${g.kyotaku}"></div>
+    <div class="field"><label for="fr">局</label><select id="fr">${Array.from({ length: g.len }, (_, i) => opt(i, roundName({ round: i }), g.round)).join('')}</select></div>
+    <div class="field"><label for="fd">親</label><select id="fd">${SEATS.map(s => opt(s, `${POS[s]}の席 ${esc(g.names[s])}`, g.dealer)).join('')}</select></div>
+    <div class="field"><label for="fh">本場</label><input id="fh" inputmode="numeric" value="${g.honba}"></div>
+    <p>局、親、本場のどれかを変えると、リーチ中の表示を外します。</p>
+    <p class="err" id="fe" role="status"></p>${foot('修正する')}`, {
+    neg: s => { const i = $('#f' + s); i.value = i.value.startsWith('-') ? i.value.slice(1) : '-' + i.value; check(); },
+    ok: () => {
+      const v = read();
+      if (v.scores.some(x => !Number.isInteger(x) || x % 100) || !(v.kyotaku >= 0) || !(v.honba >= 0)) {
+        $('#fe').textContent = '点数は100点単位、供託と本場は0以上の整数で入力してください。'; return;
+      }
+      act(x => manualFix(x, v));
+    },
+  });
+  const read = () => ({
+    scores: SEATS.map(s => num('#f' + s)), kyotaku: num('#fk'), honba: num('#fh'), round: +$('#fr').value, dealer: +$('#fd').value,
+  });
+  const check = () => {
+    const v = read(), diff = v.scores.reduce((a, b) => a + b, 0) + v.kyotaku * 1000 - g.start * 4;
+    $('#fe').textContent = diff ? `供託を含む合計が開始時と${fmt(diff)}点ずれています。` : '';
+  };
+  $('#dlg .sheet').addEventListener('input', check);
+  $('#fr').addEventListener('change', () => { $('#fd').value = (g.first + +$('#fr').value) % 4; });
+}
+function openSetup() {
+  const p = g || { len: 8, start: 25000, names: ['', '', '', ''] };
+  show(`${head('新規対局')}${g && !g.over ? '<p>開始すると、進行中の対局は消えます。</p>' : ''}
+    <div class="field"><label for="nl">長さ</label><select id="nl"><option value="8">半荘戦</option><option value="4" ${p.len === 4 ? 'selected' : ''}>東風戦</option></select></div>
+    <div class="field"><label for="ns">持ち点</label><input id="ns" inputmode="numeric" value="${p.start}"></div>
+    <h3>名前（省略可）と起家</h3>
+    ${SEATS.map(s => `<div class="field"><label for="n${s}">${POS[s]}の席</label><div class="pair">
+      <input id="n${s}" class="grow" maxlength="12" autocomplete="off" value="${esc(p.names[s])}">
+      <button class="btn" data-on="first:${s}" aria-pressed="false">起家</button></div></div>`).join('')}
+    <p class="err" id="ne" role="status"></p>
+    <div class="foot">${g ? '<button class="btn" data-on="close">やめる</button>' : ''}<button class="btn main" data-on="ok">対局開始</button></div>`, {
+    first: (s, b) => {
+      first = +s;
+      dlg.querySelectorAll('[data-on^="first"]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    },
+    ok: () => {
+      const start = +$('#ns').value;
+      if (!Number.isInteger(start) || start <= 0 || start % 100) { $('#ne').textContent = '持ち点は100点単位で入力してください。'; return; }
+      if (first === null) { $('#ne').textContent = '起家を選んでください。'; return; }
+      g = newGame({ len: +$('#nl').value, start, first, names: SEATS.map(s => $('#n' + s).value.trim()) });
+      undo = []; save(); closeDlg(); render();
+    },
+  });
+  let first = null;
+}
+
+// ---- 画面の自動消灯を防ぐ ----
+let lock = null, locking = false;
+async function keepAwake() {
+  if (!navigator.wakeLock) return;
+  if (!g || g.over) { lock?.release(); lock = null; return; }
+  if (lock || locking || document.visibilityState !== 'visible') return;
+  locking = true;
+  try {
+    lock = await navigator.wakeLock.request('screen');
+    lock.addEventListener('release', () => { lock = null; });
+  } catch { /* 使えない環境では端末の設定に従う */ }
+  locking = false;
+}
+document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('pointerup', keepAwake);
+
+load(); render();
+</script>
+</body>
+</html>
