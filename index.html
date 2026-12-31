@@ -26,7 +26,9 @@ button { cursor: pointer; }
   position: fixed; inset: 0; display: grid; gap: 8px;
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
            max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-  grid-template: "t t t" 1fr "l c r" 1.9fr "b b b" 1fr / 25% minmax(0, 1fr) 25%;
+  /* 縦置き: 4家のパネルの厚みを同じ値でそろえる。画面の幅が基準で、25vhは正方形に近い画面での上限 */
+  --seat: min(26vw, 25vh);
+  grid-template: "t t t" var(--seat) "l c r" minmax(0, 1fr) "b b b" var(--seat) / var(--seat) minmax(0, 1fr) var(--seat);
 }
 @media (orientation: landscape) {
   #table { grid-template: "l t r" 1fr "l c r" 1.7fr "l b r" 1fr / 19% minmax(0, 1fr) 19%; }
@@ -60,7 +62,9 @@ button { cursor: pointer; }
 }
 .riichi .stick { visibility: visible; }
 .rbtn {
-  min-width: 60px; min-height: 48px; padding: 0 8px; border-radius: 8px; font-size: 14px; font-weight: 600;
+  /* パネルに合わせて拡大し、押しやすい最小サイズは保つ */
+  min-width: max(60px, min(48cqmin, 16.5cqmax)); min-height: max(48px, min(38cqmin, 13cqmax));
+  padding: 0 8px; border-radius: 8px; font-size: max(14px, min(10.5cqmin, 3.7cqmax)); font-weight: 600;
   background: #fff; border: 1px solid var(--line);
 }
 .riichi .rbtn { background: var(--red); border-color: var(--red); color: #fff; }
