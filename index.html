@@ -26,7 +26,7 @@ button { cursor: pointer; }
   position: fixed; inset: 0; display: grid; gap: 8px;
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
            max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-  /* 縦置き: 4家のパネルの厚みを同じ値でそろえる。画面の幅が基準で、25vhは正方形に近い画面での上限 */
+  /* 縦置き: 4家のパネルの厚みを同じ値でそろえる。画面の短い辺の1/4 */
   --seat: 25vmin;
   grid-template: "t t t" var(--seat) "l c r" minmax(0, 1fr) "b b b" var(--seat) / var(--seat) minmax(0, 1fr) var(--seat);
 }
@@ -82,7 +82,9 @@ button { cursor: pointer; }
   background: var(--felt2); color: var(--ivory); border: 1px solid #3a6b5d;
 }
 #menu button:disabled { opacity: .4; }
-@media (orientation: landscape) { #menu { grid-template-columns: repeat(3, 1fr); } }
+#menu .wide { grid-column: span 2; }
+#menu .next { background: #e0a526; border-color: #e0a526; color: var(--ink); font-weight: 700; }
+@media (orientation: landscape) { #menu { grid-template-columns: repeat(4, 1fr); } }
 @media (orientation: landscape) and (max-height: 450px) {
   #center { gap: 4px; } #round { font-size: 20px; } #info { font-size: 13px; }
   #menu { gap: 4px; } #menu button { min-height: 40px; }
@@ -128,6 +130,13 @@ th:first-child, td:first-child { text-align: left; }
 .dock th, .dock td { padding: 3px 4px; border: 0; }
 .dock th { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .dock table { table-layout: fixed; } .dock td:first-child { text-align: right; }
+.dice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: center; }
+.dice svg { display: block; width: 100%; max-height: calc(100dvh - 270px); }
+.dice p { min-height: 4.8em; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .dice { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .dice svg { max-height: calc(100dvh - 172px); }
+}
 .err { color: var(--red); min-height: 1.6em; }
 </style>
 </head>
@@ -148,7 +157,7 @@ function newGame({ len, start, names, first }) {
   return {
     len, start, names: [...names], first, dealer: first, round: 0, honba: 0, kyotaku: 0,
     scores: SEATS.map(() => start), handStart: SEATS.map(() => start),
-    riichi: SEATS.map(() => false), log: [], askEnd: false, over: false,
+    riichi: SEATS.map(() => false), log: [], askEnd: false, over: false, dice: null,
   };
 }
 const roundName = g => WINDS[Math.floor(g.round / 4)] + (g.round % 4 + 1) + '局';
@@ -186,6 +195,12 @@ function drawDelta(tenpai) {
   return tenpai.map(t => t ? 3000 / n : -3000 / (4 - n));
 }
 
+// 開門：親を1として反時計回りに出目の合計まで数えた家の山を、右端から合計の列数だけ残して取り始める
+const breakWall = (g, dice) => {
+  const sum = dice[0] + dice[1];
+  return { sum, seat: (g.dealer + sum - 1) % 4 };
+};
+
 function toggleRiichi(g, s) {
   if (g.riichi[s]) {
     g.riichi[s] = false; g.scores[s] += 1000; g.kyotaku = Math.max(0, g.kyotaku - 1);
@@ -200,6 +215,7 @@ function finishHand(g, { kind, delta, text, renchan }) {
   g.log.push({ label, text, d: g.scores.map((v, i) => v - g.handStart[i]) });
   g.handStart = [...g.scores];
   g.riichi = SEATS.map(() => false);
+  g.dice = null;
   if (kind === 'win') g.kyotaku = 0;
   const last = g.round >= g.len - 1;
   if (!renchan && last) return endGame(g);
@@ -222,7 +238,7 @@ function manualFix(g, v) {
   g.handStart = g.handStart.map((x, i) => x + d[i]);
   // 局・親・本場が変わったら次の局とみなし、リーチ中の表示を外す
   if (v.round !== g.round || v.dealer !== g.dealer || v.honba !== g.honba) {
-    g.riichi = SEATS.map(() => false); g.handStart = [...v.scores];
+    g.riichi = SEATS.map(() => false); g.handStart = [...v.scores]; g.dice = null;
   }
   Object.assign(g, { scores: [...v.scores], kyotaku: v.kyotaku, honba: v.honba, round: v.round, dealer: v.dealer });
 }
@@ -294,6 +310,7 @@ function render() {
       <div><div id="round">${g.over ? '終局' : handName(g)}</div>
       <div id="info">供託 ${g.kyotaku}本${saveFailed ? '<br>自動保存できません' : ''}</div></div>
       <div id="menu">
+        <button data-do="dice" class="wide ${g.dice || g.over ? '' : 'next'}" ${g.over ? 'disabled' : ''}>サイコロ</button>
         ${g.over ? '<button data-do="result">結果</button>' : '<button data-do="draw">流局</button>'}
         <button data-do="abort" ${g.over ? 'disabled' : ''}>途中流局</button>
         <button data-do="undo" ${undo.length ? '' : 'disabled'}>元に戻す</button>
@@ -306,7 +323,7 @@ function render() {
   else if (g.over) openResult();
   keepAwake();
 }
-const actions = { result: openResult, draw: openDraw, abort: openAbort, undo: undoOne, log: openLog, fix: openFix, new: openSetup };
+const actions = { dice: openDice, result: openResult, draw: openDraw, abort: openAbort, undo: undoOne, log: openLog, fix: openFix, new: openSetup };
 $('#table').addEventListener('click', e => {
   const r = e.target.closest('[data-riichi]'), m = e.target.closest('[data-do]');
   if (r) act(x => toggleRiichi(x, +r.dataset.riichi));
@@ -413,6 +430,59 @@ function openWin(loser, winner) {
     }, keep);
   };
   draw(false);
+}
+// 図の上下左右は卓の席と一致させる。そのため、この画面には180度回転を付けない
+function diceSvg(dice, done) {
+  const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+  const die = (n, x) => `<g transform="translate(${x} -13)"><rect width="26" height="26" rx="5" fill="#fff" stroke="#9b9582"/>
+    ${PIPS[n].map(i => `<circle cx="${6 + i % 3 * 7}" cy="${6 + Math.floor(i / 3) * 7}" r="${n === 1 ? 4 : 2.5}" fill="${n === 1 ? '#b3261e' : '#1d2420'}"/>`).join('')}</g>`;
+  const b = done ? breakWall(g, dice) : null;
+  // 山は手前の席の向きで描き、席の数だけ反時計回りに回す。i は右端から数えた列
+  const wall = s => {
+    const hit = b && b.seat === s, x = i => 68 - 8 * i, cx = hit ? x(b.sum + 1) + 3.5 : 0;
+    return `<g transform="rotate(${-90 * s})">
+      ${Array.from({ length: 17 }, (_, k) => k + 1).map(i => `<rect x="${x(i)}" y="78" width="7" height="12" rx="1.5"
+        fill="${!hit ? '#4d7f70' : i <= b.sum ? '#8fa39b' : i === b.sum + 1 ? '#e0a526' : '#f6f1e3'}"/>`).join('')}
+      <text y="103" text-anchor="middle" font-size="9" font-weight="700" fill="${hit ? '#e0a526' : '#f6f1e3'}">${s === g.dealer ? '親 ' : ''}${who(s)}</text>
+      ${hit ? `<g fill="none" stroke="#e0a526" stroke-linecap="round" stroke-linejoin="round">
+        <path stroke-width="5" d="M${cx * .3} 25L${cx} 68"/>
+        <path stroke-width="5" d="M-8 -8L0 0L8 -8" transform="translate(${cx} 70) rotate(${-Math.atan2(cx * .7, 43) * 180 / Math.PI})"/>
+        <path stroke-width="3" d="M${cx - 13} 71H${cx - 34}m5 -5l-5 5l5 5"/></g>` : ''}</g>`;
+  };
+  return `<svg viewBox="-110 -110 220 220" aria-hidden="true"><rect x="-110" y="-110" width="220" height="220" rx="10" fill="#12382f"/>
+    ${SEATS.map(wall).join('')}${dice ? die(dice[0], -29) + die(dice[1], 3) : ''}</svg>`;
+}
+function rollDie() {
+  const a = new Uint8Array(1);
+  do crypto.getRandomValues(a); while (a[0] >= 252); // 6の倍数の範囲だけを使い、偏りをなくす
+  return a[0] % 6 + 1;
+}
+function openDice() {
+  const REL = ['親', '下家', '対面', '上家'];
+  const draw = (dice, done) => {
+    const b = done && dice ? breakWall(g, dice) : null, rel = b && (b.seat - g.dealer + 4) % 4;
+    show(`<div class="head"><h2>開門（${handName(g)}）</h2></div>
+      <div class="dice"><div>${diceSvg(dice, !!b)}</div>
+      <p role="status">${b ? `<b>合計${b.sum}：${who(b.seat)}の山${rel ? `（親の${REL[rel]}）` : '（親）'}</b><br>
+        ${who(b.seat)}から見て右端から${b.sum}列を残し、${b.sum + 1}列目から左へ取ります。`
+        : dice ? 'サイコロを振っています。' : `親の${who(g.dealer)}がサイコロを振ってください。`}</p></div>
+      <div class="foot"><button class="btn" data-on="close">閉じる</button>
+      <button class="btn main" data-on="roll" ${dice && !done ? 'disabled' : ''}>${b ? '振り直す' : '振る'}</button></div>`, { roll }, true);
+  };
+  const roll = () => {
+    // 出目は先に決めて保存し、動きは見た目だけにする
+    const game = g;
+    g.dice = [rollDie(), rollDie()]; save(); render();
+    let n = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 8;
+    const step = () => {
+      if (g !== game || !g.dice) return;
+      draw(n > 0 ? [rollDie(), rollDie()] : g.dice, n <= 0);
+      const el = $('#dlg .dice');
+      if (n-- > 0) setTimeout(() => { if (dlg.open && el.isConnected) step(); }, 80);
+    };
+    step();
+  };
+  draw(g.dice, true);
 }
 function openDraw() {
   const t = [...g.riichi];
