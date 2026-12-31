@@ -27,7 +27,7 @@ button { cursor: pointer; }
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
            max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   /* 縦置き: 4家のパネルの厚みを同じ値でそろえる。画面の幅が基準で、25vhは正方形に近い画面での上限 */
-  --seat: min(26vw, 25vh);
+  --seat: 25vmin;
   grid-template: "t t t" var(--seat) "l c r" minmax(0, 1fr) "b b b" var(--seat) / var(--seat) minmax(0, 1fr) var(--seat);
 }
 @media (orientation: landscape) {
